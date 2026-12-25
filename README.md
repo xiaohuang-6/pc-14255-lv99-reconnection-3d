@@ -1,64 +1,65 @@
-# PC-014255: Audited 3D Resistive-MHD Baseline, Solver Fixes, and Revision-1 Diagnostics
+# PC-014255: 3D Turbulent Resistive-MHD LV99 Test and Solver Audit (Revision-2)
 
-Partial, machine-verified **baseline-audit and solver-repair** contribution to Physics Commons problem **`PC-014255`** (*Testing a field-line-wandering reconnection rate at zero guide field*).
+Partial, machine-verified contribution to Physics Commons problem **`PC-014255`** (*Testing a field-line-wandering reconnection rate at zero guide field*), updated for **revision-2** to add:
 
-> **Status: Partial / Negative-Diagnostic Audit (Open Question Remains Open; Revision-1).**
-> This repository does **not** reproduce or resolve the $\sim 0.03\,V_A$ self-generated 3D turbulent reconnection state of Ming & Russell (2026, arXiv:2611.09354). It audits the 3D compressible resistive-MHD solver and 11 completed production shards, fixes concrete solver and diagnostic bugs, segregates legacy unpatched runs, and documents quantitatively why the existing runs remain **quasi-2.5D and non-turbulent** — without claiming a valid X-line reconnection rate from archived box-flux derivatives or an intrinsic field-line-divergence power law.
+1. **A resolved, unforced, zero-guide-field ($B_g = 0$) 3D self-generated turbulent resistive-MHD DNS suite** (`data/turb_mhd_ps.cpp.gz`, `data/turb_mhd_rev2.json.gz`, 9 runs up to isotropic `160×160×160` at $S_L = 10^4$), reporting upstream flux-loss rate, measured exhaust widths, and field-line-dispersion width/rate predictions over the **exact same interval** $t \in [3.0, 7.0]$.
+2. **A corrected explanation of the `48×36×24` `div B` transient** backed by isolated explicit-vs-exact-exponential $\psi_{\mathrm{GLM}}$ damping ablations (`data/diag_glm_rev2.cpp.gz`, `data/glm_damping_ablation_rev2.json.gz`).
 
-## Key Revision-1 Corrections (Addressing All Review Points)
+> **Status: Partial Result (Open Question at $S_L = 10^5$ Remains Open; Revision-2).**
+> The new incompressible pseudospectral DNS runs at $S_L \le 10^4$ (10× below Ming & Russell's $S_L = 10^5$) test field-line wandering against independently measured exhaust widths and upstream flux-loss rates in a genuinely 3D, resolved, zero-numerical-dissipation turbulent antiparallel layer. It does **not** claim to reproduce the compressible $S_L = 10^5$, $\sim 0.03\,V_A$ state of Ming & Russell (2026).
 
-1. **Box-contained $|B_y|$ flux derivatives vs. X-line reconnection rate:**
-   - The archived quantities previously labeled `vrec_ss`, `vrec_rise`, and `vrec_end3` are **$d\Psi_{\mathrm{box}}/dt$**, the time derivative of the $|B_y|$ flux *still inside the box*. With open $x$-boundaries, $d\Phi_y^+/dt = [-E_z^{\mathrm{eff}}(0,0)] - [-E_z^{\mathrm{eff}}(+L_x/2, 0)]$ equals the X-line rate minus the flux carried out through the open $x$-boundaries (and $|B_y|$ folds sign reversals). All comparisons of `dpsi_box_dt` against $\sim 0.03\,V_A$ and against $\Delta y_{\mathrm{rms}}(L/2)/L$ (`implied_C_LV_ratio`) are **removed**.
-   - The 11 archived shards did **not** save upstream $\Phi_x(x=0, t)$ or $E_z(0,0)$, so their X-line reconnection rates cannot be recovered.
-   - New targeted reruns (`data/recheck_diagnostics.json.gz`, `diag_recheck.cpp.gz`) measure upstream $B_x$ flux loss `-dPhi_x0/dt` at $x=0$ (which includes resistive and numerical dissipation) alongside explicit X-line `-E_z(0,0)`, resistive `-eta J_z(0,0)`, open-$x$ `-E_z(+L_x/2,0)`, and wall residual `E_z(0,+L_y/2)`. For $t \ge 4.8$ (`SL=1e4, Pm=1, seed=42`, `solve_fixed_v2.cpp`):
-     - `48×36×24`: `-dPhi_x0/dt = +0.01953`, `-E_z(0,0) = +0.00174` (resistive `+0.00062`), `E_z(+L_y/2) = -8.35e-4`, inferred numerical dissipation `~+0.01863`, `-E_z(+L_x/2,0) = +0.00850`, while `dPsi_box/dt = +0.00028`.
-     - `96×72×8`: `-dPhi_x0/dt = +0.01090`, `-E_z(0,0) = +0.00148` (resistive `+0.00105`), `E_z(+L_y/2) = -8.06e-5`, inferred numerical dissipation `~+0.00951`, `-E_z(+L_x/2,0) = +0.00440`, while `dPsi_box/dt = -0.00049` (with $B_y$ reversing sign across $x>0$: `by_pos_frac_xp = 0.54`).
-     - Halving the grid spacing cuts the inferred numerical dissipation nearly in half (`~0.0186 → ~0.0095`), consistent with 1st-order minmod/Rusanov numerical diffusion across the Harris sheet.
+## Key Revision-2 Results
 
-2. **Withdrawal of intrinsic `alpha_exc ≈ 1` linear/ballistic divergence claim:**
-   - The previous claim that all runs show intrinsic linear/ballistic field-line divergence with $\alpha_{\mathrm{exc}} \approx 1$ is **withdrawn**.
-   - The archived `solve_fixed_v2.cpp` controls in `data/local_checks.json.gz` (`48×36×24`, $d_{\mathrm{init}} = 0.5\Delta y$) yield **`alpha_exc = 1.2716–1.2755`** (omitted in the original text).
-   - Multi-separation sweeps (`d_init / dy` from `0.005` to `1.0–2.0`, including five separations well below `0.5 dy`, on the identical final snapshot and seed set) show both $\alpha_{\mathrm{exc}}$ and $\Delta y_{\mathrm{exc}}(L/2)$ depend strongly on $d_{\mathrm{init}}$:
-     - `v2 48×36×24`: $\alpha_{\mathrm{exc}} \in [1.137, 2.216]$ (`[0.377, 2.198]` on common survivors), $\Delta y_{\mathrm{exc}}(L/2) \in [0.00813, 0.03626]$.
-     - `fixed 48×36×24`: $\alpha_{\mathrm{exc}} \in [0.421, 1.502]$, $\Delta y_{\mathrm{exc}}(L/2) \in [0.00037, 0.03409]$.
-     - `orig 48×36×24`: $\alpha_{\mathrm{exc}} \in [0.059, 1.494]$, $\Delta y_{\mathrm{exc}}(L/2) \in [0.00010, 0.05115]$.
-     - `v2 96×72×8`: $\alpha_{\mathrm{exc}} \in [0.748, 1.632]$ (`[0.934, 2.346]` on common survivors), $\Delta y_{\mathrm{exc}}(L/2) \in [0.00152, 0.00802]$.
-   - Even on the 11 archived shards ($d_{\mathrm{init}} = 0.5\Delta y$), $\alpha_{\mathrm{exc}}$ shifts with fit window (`0.517–0.734` on `[0.05, 0.2]`, `0.822–0.985` on `[0.2, 0.8]`, `0.900–1.095` on `[0.5, 1.0]`).
-   - **Separation-independent findings only:** `dz_rms(L/2)` stays tiny across all tested separations ($\le 1.69\times 10^{-5}$ in reruns; $\le 9.05\times 10^{-5}$ in archived shards), `by_zfluc_rms` at $y=0$ stays tiny ($< 5\times 10^{-5}$ at `48×36×24`; $8.22\times 10^{-13}$ at `96×72×8`), and `psi_end` / `e_mag_end` vary by $\le 0.051\%$ across initial velocity noise $\in \{0, 0.005, 0.05\}$.
+### 1. Resolved 3D Self-Generated Turbulent Antiparallel DNS (`turb_mhd_ps.cpp.gz`, `turb_mhd_rev2.json.gz`)
 
-3. **Corrected Dedner GLM damping bug explanation & control specificity:**
-   - The previous characterization of `solve.cpp`'s GLM bug as **explicit stiffness is withdrawn**. `solve.cpp` sets `cp2_inv = 1 / (0.18 * hmin * 1.0)`, giving damping rate $c_h^2/(0.18 h_{\min})$ instead of the intended $c_h/(0.18 h_{\min})$. Across all verified controls (`48×36×24`, `48×36×16`, `48×36×8`, `96×72×8`), $s_{\max} \le 1.72$ so **$c_h = 0.5 s_{\max} \le 0.86 < 1$**. Thus the original damping rate is **smaller (weaker)** than intended by a factor of $c_h$, and $\Delta t \cdot c_h^2/(0.18 h_{\min}) \le 0.676$ on `48×36×24` (`0.716` on `96×72×8`) — well within the SSP-RK2 real-axis explicit stability limit (`2.0`) and smaller than the intended `0.8333` at `cfl = 0.30`.
-   - The `8.61×` (`0.17811 → 0.02070`, `diag=0.40`) / `9.70×` (`0.17811 → 0.01837`, `diag=0.20`) `divb_max` reduction is **specific to the `48×36×24`, `cfl=0.30` control** (where `dz = dx = hmin` and `solve.cpp` develops transient `|psi_GLM|` growth to `1.056` and `divb_max = 0.19294` at `diag=0.25`). By contrast:
-     - `48×36×8` (`cfl=0.30`): `solve.cpp` gives **`0.01681`**, `solve_fixed.cpp` gives **`0.02067`** (higher than `solve.cpp`), and `solve_fixed_v2.cpp` gives **`0.01799`**.
-     - `48×36×16` (`cfl=0.30`): `solve.cpp` gives **`0.01693`**.
-     - `48×36×24` (`cfl=0.15`): `solve.cpp` gives **`0.01702`**.
-   - Additionally, `solve_fixed.cpp` applies `exp(-dt * ch / (0.18 * hmin))` twice per step (once after each SSP-RK2 stage, i.e., $2\times$ damping per step), whereas `solve_fixed_v2.cpp` applies `exp(-0.5 * dt * ch / (0.18 * hmin))` symmetrically before and after SSP-RK2.
+Dealiased (2/3 rule) 3D pseudospectral incompressible resistive–viscous MHD (`FFTW3` + OpenMP, integrating-factor SSP-RK2), periodic double Harris sheet with $B_g = 0$ ($\max|\langle B_z\rangle| = 0$), $\mathrm{Pm} = 1$, localized divergence-free multi-mode initial seed (`pert_v = 0.06`, `pert_b = 0.04` for $L_z = 1.0$), **zero external forcing for $t > 0$**. Across all 9 runs: $\max|\widehat{\nabla\cdot\mathbf{B}}| \le 1.20\times 10^{-15}$, energy-budget conservation error $\le 3.72\times 10^{-6}$ (**negligible numerical dissipation**), and Faraday closure $|v_{\mathrm{rec,flux}} - v_{\mathrm{rec,EMF}}|/|v_{\mathrm{rec,flux}}| \le 2.0\%$.
 
-## Other Audited Findings
+Flagship same-interval comparison ($t \in [3.0, 7.0]$, `n = 16` snapshots, normalized by $B_{\mathrm{up}} V_{A,\mathrm{up}} \approx 1.0$):
 
-- **Ohm's-law resistive sign bug (Medium):** Both `solve.cpp` and `solve_fixed.cpp` compute `ez_res = -eta * <J_z>` instead of `+eta * <J_z>`. Fixed in `solve_fixed_v2.cpp` along with symmetric midplane averaging over $j = n_y/2 - 1, n_y/2$.
-- **Audited production shards (11 completed, `tmax = 8.0`, `n_pairs = 4096`):**
-  - **Primary patched-solver (`solve_fixed.cpp`, 7 shards):** `tasks 0–2` (`256×192×128`, $S_L = 10^5$, $\mathrm{Pm}=1$) and `tasks 12–15` (`192×144×96`, $S_L = 10^4$, $\mathrm{Pm}\in\{1,2\}$).
-  - **Segregated legacy-unpatched (`solve.cpp`, 4 shards, `data/legacy_unpatched/results_4..7.json.gz`):** `tasks 4–7` (`320×224×128`, $S_L = 10^5$, $\mathrm{Pm}\in\{1,2\}$).
-  - Across all 11 shards: `dz_rms(L/2) <= 9.05e-5`, `E_mag(8)/E_mag(0) = 0.379–0.424`, `delta_stoch/delta_inner = 0.819–0.931 < 1` (opposite of Beg et al. 2022's ~6× because $(x,z)$-plane-mean subtraction conflates coherent 2D X-point structure with turbulence).
+| Run | Grid | $S_L$ | 3D | $v_{\mathrm{rec,flux}}$ | $v_{\mathrm{rec,EMF}}$ | 3D EMF % | $E_{\mathrm{3D}}/E_{\mathrm{tot}}$ | $B_{z,\mathrm{rms}}$ | $\delta_{B_x,h}$ | $\delta_J$ | $\delta_{\mathrm{in}}$ | $\delta_{\mathrm{st}}$ | $\delta_{\mathrm{eff}}$ | $\delta_{\mathrm{LV99}}$ | $v_{\mathrm{LV99}}(V_A)$ | $v_{\mathrm{LV99}}(v_{\mathrm{out,95}})$ | $k_{\max}\eta_K$ |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`iso_160_s1e4_3d`** | `160³` | $10^4$ | 1 | **+0.00714** | +0.00700 | **85.3%** | **0.0815** | 0.0300 | 0.1553 | 0.1682 | 0.1270 | 0.1168 | **0.0250** | **0.0445** | 0.0445 | **0.0126** | **0.96** |
+| `iso_128_s1e4_3d` | `128³` | $10^4$ | 1 | +0.00717 | +0.00703 | 85.1% | 0.0823 | 0.0318 | 0.1581 | 0.1729 | 0.1287 | 0.1079 | 0.0264 | 0.0487 | 0.0487 | 0.0131 | 0.75 |
+| `iso_128_s1e4_3d_s2` | `128³` | $10^4$ | 1 | +0.00545 | +0.00538 | 79.3% | 0.0602 | 0.0259 | 0.1521 | 0.1521 | 0.1172 | 0.0862 | 0.0193 | 0.0399 | 0.0399 | 0.0112 | 0.77 |
+| `iso_128_s5e3_3d` | `128³` | $5\times 10^3$ | 1 | +0.00578 | +0.00571 | 62.1% | 0.0354 | 0.0265 | 0.1570 | 0.1550 | 0.1028 | 0.0796 | 0.0299 | 0.0388 | 0.0388 | 0.0074 | **1.24** |
+| `iso_128_s1e4_2d` | `128²×32` | $10^4$ | 0 | +0.00424 | +0.00419 | 0.0% | 0.0000 | 0.0024 | 0.1953 | 0.1536 | 0.1602 | 0.4919 | 0.0383 | 0.2150 | 0.2150 | 0.0203 | 0.18 |
+
+- **Sustained 3D turbulence & resolution:** In `iso_160_s1e4_3d`, $E_{\mathrm{kin}}$ grows **6.27×** (`0.000549 → 0.003439`), `99.4%` of fluctuation energy (`8.15%` of total energy) sits in $k_z \neq 0$ modes, `7.6%` of $k_z\neq 0$ energy cascades into unseeded $m_z \ge 7$ modes, $\delta_{\mathrm{SP}}/\Delta y = 1.60$ ($\delta_J/\Delta y \approx 27$), $k_{\max}\eta_K = 0.96\text{--}1.03$, and `128³` vs `160³` agree to **0.4%** in $v_{\mathrm{rec,flux}}$ and **0.2%** in $v_{\mathrm{emf,3d}}$.
+- **LV99 comparison:** Nominal $v_{\mathrm{LV99}}(V_A) = \delta_{\mathrm{LV99}}/L_x = 0.0445$ (`2048` single field lines over $L_x/2$, 100% periodic survival) **overpredicts** $v_{\mathrm{rec,flux}} = 0.00714$ by **6.24×** (`6.24×–7.32×` across isotropic 3D runs). Using measured $v_{\mathrm{out,95}} = 0.284\,V_A$ gives $v_{\mathrm{LV99}}(v_{\mathrm{out,95}}) = 0.0126$ (**1.77×** above $v_{\mathrm{rec,flux}}$; equivalently $\delta_{\mathrm{LV99}}/\delta_{\mathrm{eff}} = 1.78\times$, range `1.29×–2.06×`). Macroscopic layer widths ($\delta_{B_x,h}=0.155$, $\delta_J=0.168$, $\delta_{\mathrm{in}}=0.127$, $\delta_{\mathrm{st}}=0.117$) are **2.6×–3.8× wider** than $\delta_{\mathrm{LV99}} = 0.0445$. Orthogonal `z`-pair dispersion shows superlinear slopes $\alpha_{\mathrm{zp}} = 1.26\text{--}1.57$ ($d_{\mathrm{init}} \le 0.25\Delta y$, $t=6.50$) with remaining $d_{\mathrm{init}}$ dependence (narrow $S_L=10^4$ inertial range).
+
+### 2. Corrected `48×36×24` `div B` Transient Explanation (`diag_glm_rev2.cpp.gz`, `glm_damping_ablation_rev2.json.gz`)
+
+The revision-1 explanation treated the damping term in isolation and attributed the transient to damping that is "too weak." Changing **only** the $\psi_{\mathrm{GLM}}$ damping rate and integration method on `48×36×24` ($S_L = 10^4$, `Pm = 1`, `cfl = 0.30`, `seed = 42`) proves otherwise:
+
+- Original weak rate $c_h^2/(0.18 h_{\min})$ applied **explicitly**: `divb_max = 0.145135` (`t <= 3`), `0.192939` (`t <= 8`).
+- Same weak rate applied as an **exact exponential** (Strang split): **`0.016974`** (`t <= 3`), **`0.016974`** (`t <= 8`, unchanged).
+- Same weak rate applied as an **exact exponential** (per RK2 stage): `0.018948` (`t <= 3` and `t <= 8`).
+- Intended stronger rate $c_h/(0.18 h_{\min})$ applied **explicitly**: **`0.693731`** (`t <= 3`), `0.886198` (`t <= 8`).
+- Intended stronger rate applied as an **exact exponential** (Strang split): `0.017922` (`t <= 3`), `0.018023` (`t <= 8`).
+
+The transient therefore comes from the **explicit treatment of the damping term together with the rest of the coupled update at this time step**, not from the missing factor of $c_h$.
+
+### 3. Retained Revision-1 Solver Audit & Diagnostics
+
+All revision-1 artifacts and verified findings remain intact: box-contained $|B_y|$ flux derivatives relabeled `dpsi_box_dt_*` (no comparison to `0.03 V_A`), upstream `-dPhi_x0/dt` numerical-dissipation diagnosis on the coarse compressible Rusanov grids, withdrawal of the intrinsic `alpha_exc ≈ 1` claim via multi-separation sweeps (`0.005–2.0 dy`), `48×36×8` control specificity (`0.01681` orig vs `0.02067` fixed vs `0.01799` v2), Ohm's-law resistive sign fix in `solve_fixed_v2.cpp`, and 7 primary + 4 segregated legacy-unpatched production shards.
 
 ## Reproduction
 
 Pure Python 3 standard library only (zero external dependencies):
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 sh verify.sh
+PYTHONDONTWRITEBYTECODE=1 bash verify.sh
 ```
 
-- Verified byte-identical across two consecutive runs with **18 manifest artifacts (184,648 bytes)** and **15/15 fail-closed tamper tests** rejected.
-- `check_output.txt` SHA-256: `ea0d30f10f893a0c9b1245761f62ab956d25fb461f3510d47b8b4ce063c60701`
+- Verified byte-identical across two consecutive runs with **22 manifest artifacts (341,207 bytes)** and **20/20 fail-closed tamper tests** rejected.
+- `check_output.txt` SHA-256: `de85e8c89c3b95e88037f6c9e969b670ef4b4e55b415daa584e3f7aaeb88b618`
 
 ## Repository Contents
 
-- `proof.md` — governing equations, bug audit (B1–B9), full shard tables (box $|B_y|$ flux derivatives clearly labeled), revision-1 flux-budget / multi-separation / GLM-stability analyses, literature context, and scope limits
-- `verify.py` / `verify.sh` — pure-stdlib verifier + 15/15 fail-closed tamper tests
-- `check_output.txt` — exact stdout of `PYTHONDONTWRITEBYTECODE=1 sh verify.sh`
-- `summary.json` — machine-readable revision-1 audit summary
+- `proof.md` — governing equations, bug audit (B1–B9), shard tables, revision-1 flux/dispersion/GLM analyses, revision-2 GLM ablation and 3D turbulent DNS comparison, literature context, and remaining scope gap
+- `verify.py` / `verify.sh` — pure-stdlib verifier + 20/20 fail-closed tamper tests
+- `check_output.txt` — exact stdout of `PYTHONDONTWRITEBYTECODE=1 bash verify.sh`
+- `summary.json` — machine-readable revision-2 summary
 - `manifest.json` — top-level SHA-256 manifest of repository files
-- `log.md` — verification, bug-audit, and revision-1 update log
-- `data/` — losslessly compressed (`gzip -9 -n`) problem metadata, solver versions (`solve.cpp.gz`, `solve_fixed.cpp.gz`, `solve_fixed_v2.cpp.gz`), revision-1 diagnostic driver (`diag_recheck.cpp.gz`), 7 primary shards, segregated `legacy_unpatched/` (4 shards), `local_checks.json.gz`, `recheck_diagnostics.json.gz`, and `data/manifest.json`
+- `log.md` — verification, bug-audit, and revision-1/2 update log
+- `data/` — losslessly compressed (`gzip -9 -n`) problem metadata, compressible solver versions (`solve*.cpp.gz`, `diag_recheck.cpp.gz`, `diag_glm_rev2.cpp.gz`), 3D pseudospectral DNS solver (`turb_mhd_ps.cpp.gz`), 7 primary + 4 segregated legacy shards, `local_checks.json.gz`, `recheck_diagnostics.json.gz`, `glm_damping_ablation_rev2.json.gz`, `turb_mhd_rev2.json.gz`, and `data/manifest.json`

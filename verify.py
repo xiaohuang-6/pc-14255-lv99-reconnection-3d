@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pure-stdlib verifier and fail-closed tamper suite for PC-014255 (revision-1)."""
+"""Pure-stdlib verifier and fail-closed tamper suite for PC-014255 (revision-2)."""
 
 import copy
 import gzip
@@ -59,6 +59,10 @@ def verify_manifest(manifest, blob_map):
         assert p.startswith("legacy_unpatched/"), f"legacy shard not segregated: {p}"
     assert manifest.get("recheck_diagnostics") == "recheck_diagnostics.json.gz"
     assert manifest.get("recheck_driver") == "diag_recheck.cpp.gz"
+    assert manifest.get("glm_ablation_rev2") == "glm_damping_ablation_rev2.json.gz"
+    assert manifest.get("glm_ablation_driver_rev2") == "diag_glm_rev2.cpp.gz"
+    assert manifest.get("turb_mhd_rev2") == "turb_mhd_rev2.json.gz"
+    assert manifest.get("turb_mhd_driver_rev2") == "turb_mhd_ps.cpp.gz"
 
     arts = manifest.get("artifacts", {})
     assert set(arts.keys()) == set(blob_map.keys()), "manifest artifact set mismatch"
@@ -372,7 +376,150 @@ def verify_recheck_diagnostics(bundle):
     }
 
 
-def verify_sources(src_orig, src_fixed, src_v2, src_diag):
+def verify_glm_ablation_rev2(bundle):
+    assert is_finite_tree(bundle), "non-finite value in glm_damping_ablation_rev2"
+    assert bundle["schema"] == "pc-14255-glm-ablation-v1", "wrong glm ablation schema"
+    assert bundle["problem_id"] == "PC-014255"
+    runs = bundle["runs"]
+    required = [
+        "orig_t3", "weak_exp_t3", "weak_stage_exp_t3", "strong_exp_rhs_t3", "strong_v2_t3",
+        "orig_t8", "weak_exp_t8", "weak_stage_exp_t8", "strong_exp_rhs_t8", "strong_v2_t8",
+    ]
+    for k in required:
+        assert k in runs, f"missing glm ablation run {k}"
+        r = runs[k]
+        ts = r["time_series"]
+        assert abs(max(h["divb_err"] for h in ts) - r["glm_stats"]["divb_max"]) < 1e-6, f"{k}: divb_max mismatch"
+        assert abs(max(h["psi_glm_max"] for h in ts) - r["psi_glm_max"]) < 1e-6, f"{k}: psi_glm_max mismatch"
+
+    # Reproduce reviewer point 2 exact numbers: explicit vs exact-exponential treatment drives the transient.
+    o3 = runs["orig_t3"]["glm_stats"]["divb_max"]
+    we3 = runs["weak_exp_t3"]["glm_stats"]["divb_max"]
+    we8 = runs["weak_exp_t8"]["glm_stats"]["divb_max"]
+    se3 = runs["strong_exp_rhs_t3"]["glm_stats"]["divb_max"]
+    sv3 = runs["strong_v2_t3"]["glm_stats"]["divb_max"]
+    sv8 = runs["strong_v2_t8"]["glm_stats"]["divb_max"]
+    assert abs(o3 - 0.145135) < 5e-4, f"orig_t3 divb_max={o3}"
+    assert abs(we3 - 0.016974) < 5e-4, f"weak_exp_t3 divb_max={we3}"
+    assert abs(we8 - we3) < 1e-7, f"weak_exp changed between t=3 ({we3}) and t=8 ({we8})"
+    assert abs(se3 - 0.693731) < 5e-3, f"strong_exp_rhs_t3 divb_max={se3}"
+    assert se3 > o3 > 5.0 * we3, "expected strong_explicit > weak_explicit >> weak_exp"
+    assert sv3 < 0.02 and sv8 < 0.02, "expected strong exact exponential to stay clean"
+    return {
+        "orig_t3": o3, "orig_t8": runs["orig_t8"]["glm_stats"]["divb_max"],
+        "weak_exp_t3": we3, "weak_exp_t8": we8,
+        "weak_stage_exp_t3": runs["weak_stage_exp_t3"]["glm_stats"]["divb_max"],
+        "strong_exp_rhs_t3": se3, "strong_exp_rhs_t8": runs["strong_exp_rhs_t8"]["glm_stats"]["divb_max"],
+        "strong_v2_t3": sv3, "strong_v2_t8": sv8,
+    }
+
+
+def verify_turb_mhd_rev2(bundle):
+    assert is_finite_tree(bundle), "non-finite value in turb_mhd_rev2"
+    assert bundle["schema"] == "pc-14255-turb-mhd-rev2-v1", "wrong turb_mhd_rev2 schema"
+    assert bundle["problem_id"] == "PC-014255"
+    t_lo, t_hi = bundle["comparison_window"]
+    assert t_lo == 3.0 and t_hi == 7.0
+    runs = bundle["runs"]
+    required = [
+        "iso_160_s1e4_3d",
+        "iso_128_s1e4_3d",
+        "iso_128_s1e4_3d_s2",
+        "iso_128_s5e3_3d",
+        "iso_128_s1e4_2d",
+        "aniso_128x128x64_s1e4_lz10_3d",
+        "aniso_128x128x64_s5e3_lz05_3d",
+        "aniso_128x128x64_s5e3_lz05_2d",
+        "aniso_128x128x64_s2p5e3_lz05_3d",
+    ]
+    for k in required:
+        assert k in runs, f"missing turb run {k}"
+
+    summaries = {}
+    for key, doc in runs.items():
+        p = doc["params"]
+        ts = doc["time_series"]
+        assert p["guide_field_Bg"] == 0.0 and p["external_forcing"] is False, f"{key}: violated Bg=0 / unforced"
+        assert max(abs(r["b_mean_z"]) for r in ts) < 1e-12, f"{key}: nonzero mean guide field"
+        assert max(r["divb_spec"] for r in ts) < 1e-13, f"{key}: divB exceeded spectral tolerance"
+        assert max(r["divv_spec"] for r in ts) < 1e-12, f"{key}: divV exceeded spectral tolerance"
+        assert max(abs(r["energy_err_rel"]) for r in ts) < 1e-5, f"{key}: energy conservation error too large"
+        assert len(ts) >= 35, f"{key}: too few snapshots"
+        for i in range(1, len(ts)):
+            dt = ts[i]["t"] - ts[i - 1]["t"]
+            assert dt > 0.0
+            fd_flux = -(ts[i]["phi_x"] - ts[i - 1]["phi_x"]) / (2.0 * dt * ts[i]["bx_up"] ** 2)
+            assert abs(ts[i]["vrec_flux"] - fd_flux) < 1e-5, f"{key}: vrec_flux FD mismatch at idx={i}"
+            assert abs(ts[i]["delta_lv99_wand"] - 2.0 * ts[i]["fl_dy_wand_half"]) < 1e-6, f"{key}: dLV99 mismatch"
+            assert abs(ts[i]["v_lv99_wand"] - ts[i]["delta_lv99_wand"] / p["lx"]) < 1e-6, f"{key}: vLV99 mismatch"
+            assert abs(ts[i]["e_3d_frac_fluc"] - (ts[i]["e_kin_3d"] + ts[i]["e_mag_3d"]) / max(ts[i]["e_kin"] + ts[i]["e_mag_fluc"], 1e-30)) < 1e-4
+
+        win = [r for r in ts if t_lo <= r["t"] <= t_hi]
+        assert len(win) == 16, f"{key}: expected 16 samples in [3,7], got {len(win)}"
+        avg = lambda field: sum(r[field] for r in win) / len(win)
+        v_flux = avg("vrec_flux")
+        v_emf = avg("vrec_emf_tot")
+        assert abs(v_flux - v_emf) / max(abs(v_flux), 1e-6) < 0.05, f"{key}: Faraday closure mismatch ({v_flux} vs {v_emf})"
+        v_lv_vo = avg("v_lv99_vout") if "v_lv99_vout" in win[0] else sum(r["v_out_p95"] / r["bx_up"] * r["v_lv99_wand"] for r in win) / len(win)
+        sp = doc["kz_spectrum_mid"]
+        sp_tot = sum(sp)
+        sp_3d = sum(sp[1:])
+        summaries[key] = {
+            "grid": [p["nx"], p["ny"], p["nz"]],
+            "L": [p["lx"], p["ly"], p["lz"]],
+            "sl": p["sl"],
+            "seed_3d": p["seed_3d"],
+            "seed": p["seed"],
+            "delta_sp_over_dy": p["delta_sp_over_dy"],
+            "divb_max": max(r["divb_spec"] for r in ts),
+            "energy_err_max": max(abs(r["energy_err_rel"]) for r in ts),
+            "e_kin_t0": ts[0]["e_kin"],
+            "e_kin_max": max(r["e_kin"] for r in ts),
+            "vrec_flux": v_flux,
+            "vrec_emf_tot": v_emf,
+            "vrec_emf_3d": avg("vrec_emf_3d"),
+            "vrec_emf_res": avg("vrec_emf_res"),
+            "turb_3d_emf_share": avg("vrec_emf_3d") / max(v_emf, 1e-12),
+            "e3d_frac_fluc": avg("e_3d_frac_fluc"),
+            "e_kin_3d_frac": avg("e_kin_3d_frac"),
+            "e3d_frac_tot": avg("e_3d_frac_tot"),
+            "kz_ge7_over_e3d": sum(sp[7:]) / max(sp_3d, 1e-30) if sp_3d > 0 else 0.0,
+            "kz_ge7_over_etot": sum(sp[7:]) / max(sp_tot, 1e-30),
+            "b_z_rms_layer": avg("b_z_rms_layer"),
+            "v_out_p95": avg("v_out_p95"),
+            "kmax_eta_k_min": min(r["kmax_eta_k"] for r in win),
+            "kmax_eta_k_max": max(r["kmax_eta_k"] for r in win),
+            "delta_bx_harris": avg("delta_bx_harris"),
+            "delta_bx_50": avg("delta_bx_50"),
+            "delta_j_fwhm": avg("delta_j_fwhm"),
+            "delta_inner_fwhm": avg("delta_inner_fwhm"),
+            "delta_stoch_fwhm": avg("delta_stoch_fwhm"),
+            "delta_v_fwhm": avg("delta_v_fwhm"),
+            "delta_eff_mass": avg("delta_eff_mass"),
+            "delta_lv99_wand": avg("delta_lv99_wand"),
+            "fl_dy_wand_half": avg("fl_dy_wand_half"),
+            "v_lv99_wand_VA": avg("v_lv99_wand"),
+            "v_lv99_vout": v_lv_vo,
+        }
+
+    # Physics assertions: sustained 3D turbulence, resolved layer, grid convergence, and 2D vs 3D separation
+    s160 = summaries["iso_160_s1e4_3d"]
+    s128 = summaries["iso_128_s1e4_3d"]
+    s128_2d = summaries["iso_128_s1e4_2d"]
+    s128_5k = summaries["iso_128_s5e3_3d"]
+    assert s160["e3d_frac_fluc"] > 0.99 and s160["e3d_frac_tot"] > 0.05
+    assert s160["turb_3d_emf_share"] > 0.80, "expected >80% 3D turbulent EMF in 160^3 SL=1e4"
+    assert s160["e_kin_max"] > 5.0 * s160["e_kin_t0"], "expected spontaneous kinetic-energy growth"
+    assert s160["kz_ge7_over_e3d"] > 0.05, "expected nonlinear cascade into unseeded mz>=7 modes"
+    assert s160["kmax_eta_k_min"] > 0.90 and s160["delta_sp_over_dy"] > 1.5
+    assert s128_5k["kmax_eta_k_min"] > 1.20
+    assert abs(s160["vrec_flux"] - s128["vrec_flux"]) / s160["vrec_flux"] < 0.02, "128^3 vs 160^3 vrec_flux mismatch"
+    assert s128_2d["e3d_frac_fluc"] == 0.0 and abs(s128_2d["vrec_emf_3d"]) < 1e-12
+    assert s160["vrec_flux"] > 1.5 * s128_2d["vrec_flux"], "expected 3D faster than 2D control"
+    return summaries
+
+
+def verify_sources(src_orig, src_fixed, src_v2, src_diag, src_glm_r2, src_turb):
     assert "const double cp2_inv = 1.0 / (0.18 * hmin * 1.0);" in src_orig
     assert "du[7] -= psi_damp * g.u[c + 7];" in src_orig
     assert "d.ez_res = -eta * jz_mean_y[jm];" in src_orig
@@ -388,6 +535,8 @@ def verify_sources(src_orig, src_fixed, src_v2, src_diag):
     assert "dy_rms_excess" in src_v2 and "n_surv" in src_v2 and "bx_up_mean" in src_v2 and "by_zfluc_rms" in src_v2
 
     assert "vrec_phi_x0" in src_diag and "measure_multi_sep" in src_diag and "dt_damp_orig_max" in src_diag
+    assert "strong_exp_rhs" in src_glm_r2 and "weak_exp" in src_glm_r2 and "cp2_inv_strong" in src_glm_r2
+    assert "pseudospectral_incompressible_mhd_if_rk2_dealiased_2over3" in src_turb and "compute_fieldline_diags" in src_turb
 
 
 def expect_fail(name, fn):
@@ -415,7 +564,9 @@ def main():
     src_fixed = gzip.decompress(blob_map["solve_fixed.cpp.gz"]).decode("utf-8")
     src_v2 = gzip.decompress(blob_map["solve_fixed_v2.cpp.gz"]).decode("utf-8")
     src_diag = gzip.decompress(blob_map[manifest["recheck_driver"]]).decode("utf-8")
-    verify_sources(src_orig, src_fixed, src_v2, src_diag)
+    src_glm_r2 = gzip.decompress(blob_map[manifest["glm_ablation_driver_rev2"]]).decode("utf-8")
+    src_turb = gzip.decompress(blob_map[manifest["turb_mhd_driver_rev2"]]).decode("utf-8")
+    verify_sources(src_orig, src_fixed, src_v2, src_diag, src_glm_r2, src_turb)
 
     primary_docs = []
     primary_rows = []
@@ -444,6 +595,12 @@ def main():
 
     recheck_bundle = json.loads(gzip.decompress(blob_map[manifest["recheck_diagnostics"]]).decode("utf-8"))
     rc_metrics = verify_recheck_diagnostics(recheck_bundle)
+
+    glm_r2_bundle = json.loads(gzip.decompress(blob_map[manifest["glm_ablation_rev2"]]).decode("utf-8"))
+    glm_r2_metrics = verify_glm_ablation_rev2(glm_r2_bundle)
+
+    turb_r2_bundle = json.loads(gzip.decompress(blob_map[manifest["turb_mhd_rev2"]]).decode("utf-8"))
+    turb_r2_metrics = verify_turb_mhd_rev2(turb_r2_bundle)
 
     # 15 fail-closed tamper tests perturbing real observables / manifests / invariants
     base_doc = primary_docs[0]
@@ -540,10 +697,40 @@ def main():
         verify_recheck_diagnostics(b)
     tamper_names.append(expect_fail("recheck_dinit_excess_mismatch", t15))
 
+    def t16():
+        b = copy.deepcopy(glm_r2_bundle)
+        b["runs"]["weak_exp_t8"]["glm_stats"]["divb_max"] = 0.05
+        verify_glm_ablation_rev2(b)
+    tamper_names.append(expect_fail("glm_rev2_weak_exp_invariant_violation", t16))
+
+    def t17():
+        b = copy.deepcopy(turb_r2_bundle)
+        b["runs"]["iso_160_s1e4_3d"]["time_series"][10]["vrec_flux"] += 1.0e-3
+        verify_turb_mhd_rev2(b)
+    tamper_names.append(expect_fail("turb_rev2_flux_fd_mismatch", t17))
+
+    def t18():
+        b = copy.deepcopy(turb_r2_bundle)
+        b["runs"]["iso_160_s1e4_3d"]["time_series"][12]["energy_err_rel"] = 1.0e-3
+        verify_turb_mhd_rev2(b)
+    tamper_names.append(expect_fail("turb_rev2_energy_err_violation", t18))
+
+    def t19():
+        b = copy.deepcopy(turb_r2_bundle)
+        b["runs"]["iso_160_s1e4_3d"]["time_series"][12]["delta_lv99_wand"] *= 1.5
+        verify_turb_mhd_rev2(b)
+    tamper_names.append(expect_fail("turb_rev2_lv99_width_mismatch", t19))
+
+    def t20():
+        b = copy.deepcopy(turb_r2_bundle)
+        b["runs"]["iso_128_s1e4_2d"]["time_series"][12]["e_3d_frac_fluc"] = 0.25
+        verify_turb_mhd_rev2(b)
+    tamper_names.append(expect_fail("turb_rev2_2d_control_3d_leak", t20))
+
     # Deterministic report
-    print("PC-014255 VERIFICATION: PASS (revision-1)")
+    print("PC-014255 VERIFICATION: PASS (revision-2)")
     print(f"Manifest artifacts verified: {len(manifest['artifacts'])} ({sum(v['bytes'] for v in manifest['artifacts'].values())} bytes)")
-    print("Source audit verified: solve.cpp (under-damped c_h^2 GLM + ez_res sign), solve_fixed.cpp (2x exp GLM + ez_res sign), solve_fixed_v2.cpp (Strang GLM + Ohm sign + diagnostics), diag_recheck.cpp (flux budget + multi-sep + GLM telemetry)")
+    print("Source audit verified: solve.cpp, solve_fixed.cpp, solve_fixed_v2.cpp, diag_recheck.cpp, diag_glm_rev2.cpp, turb_mhd_ps.cpp")
     print("")
     print("PRIMARY PATCHED SHARDS (solve_fixed.cpp, n_pairs=4096, tmax=8.0):")
     print("NOTE: dpsi_* are box-contained |By| flux derivatives (NOT X-line reconnection rates); alpha_exc is for d_init=0.5 dy only (NOT intrinsic).")
@@ -598,6 +785,30 @@ def main():
         e_max = max(x["dy_exc_half"] for x in ms)
         dz_m = recheck_bundle["runs"][k]["dz_rms_half_max_over_seps"]
         print(f"    {k:15s} alpha_exc=[{a_min:.3f}, {a_max:.3f}] dy_exc(L/2)=[{e_min:.5f}, {e_max:.5f}] dz_max={dz_m:.2e}")
+    print("")
+    print("REVISION-2 GLM DAMPING ABLATION (glm_damping_ablation_rev2.json.gz, 48x36x24, SL=1e4, Pm=1, cfl=0.30, seed=42):")
+    print(f"  orig_weak_explicit    t=3: {glm_r2_metrics['orig_t3']:.6f}  t=8: {glm_r2_metrics['orig_t8']:.6f}")
+    print(f"  weak_strang_exp       t=3: {glm_r2_metrics['weak_exp_t3']:.6f}  t=8: {glm_r2_metrics['weak_exp_t8']:.6f}")
+    print(f"  weak_stage_exp        t=3: {glm_r2_metrics['weak_stage_exp_t3']:.6f}  t=8: {glm_r2_bundle['runs']['weak_stage_exp_t8']['glm_stats']['divb_max']:.6f}")
+    print(f"  strong_explicit_rhs   t=3: {glm_r2_metrics['strong_exp_rhs_t3']:.6f}  t=8: {glm_r2_metrics['strong_exp_rhs_t8']:.6f}")
+    print(f"  strong_strang_exp_v2  t=3: {glm_r2_metrics['strong_v2_t3']:.6f}  t=8: {glm_r2_metrics['strong_v2_t8']:.6f}")
+    print("")
+    print("REVISION-2 3D TURBULENT RESISTIVE-MHD DNS (turb_mhd_rev2.json.gz, window t in [3.0, 7.0], Bg=0, unforced):")
+    print("run                              grid        SL     3D   v_flux   v_emf    3d%  e3d_fl e3d_tot   bz_l   dBx_h    dJ   dIn   dSt d_eff dLV99 vLV_VA vLV_vo  kEta  errE")
+    for k in [
+        "iso_160_s1e4_3d", "iso_128_s1e4_3d", "iso_128_s1e4_3d_s2", "iso_128_s5e3_3d", "iso_128_s1e4_2d",
+        "aniso_128x128x64_s1e4_lz10_3d", "aniso_128x128x64_s5e3_lz05_3d", "aniso_128x128x64_s5e3_lz05_2d", "aniso_128x128x64_s2p5e3_lz05_3d",
+    ]:
+        s = turb_r2_metrics[k]
+        gstr = f"{s['grid'][0]}x{s['grid'][1]}x{s['grid'][2]}"
+        print(
+            f"{k:32s} {gstr:11s} {s['sl']:.1e} {s['seed_3d']:2d} "
+            f"{s['vrec_flux']:+8.5f} {s['vrec_emf_tot']:+8.5f} {100*s['turb_3d_emf_share']:5.1f}% "
+            f"{s['e3d_frac_fluc']:6.4f} {s['e3d_frac_tot']:6.4f} {s['b_z_rms_layer']:6.4f} "
+            f"{s['delta_bx_harris']:6.4f} {s['delta_j_fwhm']:5.3f} {s['delta_inner_fwhm']:5.3f} {s['delta_stoch_fwhm']:5.3f} "
+            f"{s['delta_eff_mass']:5.3f} {s['delta_lv99_wand']:5.3f} {s['v_lv99_wand_VA']:6.4f} {s['v_lv99_vout']:6.4f} "
+            f"{s['kmax_eta_k_min']:5.2f} {s['energy_err_max']:7.1e}"
+        )
     print("")
     print(f"FAIL-CLOSED TAMPER TESTS: {len(tamper_names)}/{len(tamper_names)} rejected")
     for idx, name in enumerate(tamper_names, 1):

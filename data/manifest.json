@@ -18,9 +18,33 @@
   ],
   "local_checks": "local_checks.json.gz",
   "artifacts": {
+    "diag_glm_rev2.cpp.gz": {
+      "sha256": "58e9775f09308d0924eb6284667be2a93d54128943d46271d37a62f38cf2d352",
+      "bytes": 9960
+    },
     "diag_recheck.cpp.gz": {
       "sha256": "9160f048ffed54170144d1b1418926f61719949ec36055b534868938ba76f430",
       "bytes": 9746
+    },
+    "glm_damping_ablation_rev2.json.gz": {
+      "sha256": "27e8d30209b7d48b6f5d68a937b0f13d1d6e5304998037d2e38d044388ec4a25",
+      "bytes": 3873
+    },
+    "legacy_unpatched/results_4.json.gz": {
+      "sha256": "8938b0141ce73a8f90bd459483b68e7fc8247d6b63fe13c4c14d066a620d8ddb",
+      "bytes": 5568
+    },
+    "legacy_unpatched/results_5.json.gz": {
+      "sha256": "4c103b13de7a0fbfcfa26af5e1716357f5f02a11b5663cf47cf19298eaf79444",
+      "bytes": 5607
+    },
+    "legacy_unpatched/results_6.json.gz": {
+      "sha256": "27343007c0d68eb1cf278c14c098caff8860ffc472e5d3ed1fcdb2b86f7ce24d",
+      "bytes": 5561
+    },
+    "legacy_unpatched/results_7.json.gz": {
+      "sha256": "6c871f91561f4a7b7b4f4aa9ec193c9740dd4179804239585bfe4a22eeeb68be",
+      "bytes": 5569
     },
     "local_checks.json.gz": {
       "sha256": "c5879d64002ccb45339586cd0589d1c575875abf5bad875d4929c1998d87eefd",
@@ -74,23 +98,19 @@
       "sha256": "0f7cab52de21ca22ca50cec4ebbf4e262e632a8dc83d06f728f399c6e494c5aa",
       "bytes": 10990
     },
-    "legacy_unpatched/results_4.json.gz": {
-      "sha256": "8938b0141ce73a8f90bd459483b68e7fc8247d6b63fe13c4c14d066a620d8ddb",
-      "bytes": 5568
+    "turb_mhd_ps.cpp.gz": {
+      "sha256": "4ffe7e0639ecb37b89371c4ea6fc3d28a04072ce9fffc0fefa63953b758c187f",
+      "bytes": 14757
     },
-    "legacy_unpatched/results_5.json.gz": {
-      "sha256": "4c103b13de7a0fbfcfa26af5e1716357f5f02a11b5663cf47cf19298eaf79444",
-      "bytes": 5607
-    },
-    "legacy_unpatched/results_6.json.gz": {
-      "sha256": "27343007c0d68eb1cf278c14c098caff8860ffc472e5d3ed1fcdb2b86f7ce24d",
-      "bytes": 5561
-    },
-    "legacy_unpatched/results_7.json.gz": {
-      "sha256": "6c871f91561f4a7b7b4f4aa9ec193c9740dd4179804239585bfe4a22eeeb68be",
-      "bytes": 5569
+    "turb_mhd_rev2.json.gz": {
+      "sha256": "e4f404349fdd105a52988376b1288930a8b150f0b61fff13407c36fbae8069da",
+      "bytes": 127969
     }
   },
   "recheck_diagnostics": "recheck_diagnostics.json.gz",
-  "recheck_driver": "diag_recheck.cpp.gz"
+  "recheck_driver": "diag_recheck.cpp.gz",
+  "glm_ablation_rev2": "glm_damping_ablation_rev2.json.gz",
+  "glm_ablation_driver_rev2": "diag_glm_rev2.cpp.gz",
+  "turb_mhd_rev2": "turb_mhd_rev2.json.gz",
+  "turb_mhd_driver_rev2": "turb_mhd_ps.cpp.gz"
 }
