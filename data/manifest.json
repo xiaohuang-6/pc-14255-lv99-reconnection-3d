@@ -18,6 +18,10 @@
   ],
   "local_checks": "local_checks.json.gz",
   "artifacts": {
+    "diag_recheck.cpp.gz": {
+      "sha256": "9160f048ffed54170144d1b1418926f61719949ec36055b534868938ba76f430",
+      "bytes": 9746
+    },
     "local_checks.json.gz": {
       "sha256": "c5879d64002ccb45339586cd0589d1c575875abf5bad875d4929c1998d87eefd",
       "bytes": 1503
@@ -25,6 +29,10 @@
     "problem.json.gz": {
       "sha256": "dabc81099b7bb86b6b24843094d2c6c9989c4f24f47052ac7e6bc45d598a2c4e",
       "bytes": 1265
+    },
+    "recheck_diagnostics.json.gz": {
+      "sha256": "52ed143f9f6e99a18e4a009dfd67efeec6b19a006978682074ec27f4fb20b3f3",
+      "bytes": 79681
     },
     "results_0.json.gz": {
       "sha256": "18dcf0ba8d047f6ab4d06f6c2c0a2375794bae861b05143f4e831dece1125140",
@@ -82,5 +90,7 @@
       "sha256": "6c871f91561f4a7b7b4f4aa9ec193c9740dd4179804239585bfe4a22eeeb68be",
       "bytes": 5569
     }
-  }
+  },
+  "recheck_diagnostics": "recheck_diagnostics.json.gz",
+  "recheck_driver": "diag_recheck.cpp.gz"
 }
